@@ -1,26 +1,34 @@
 # Starta Engine
 
-Starta is a C++20 engine for small 3D games. `StartaCore` runs scenes, scripts, physics and procedural terrain without a window. `StartaEngineLib` adds SFML input, an OpenGL 3.3 Core renderer and a screen-space HUD. Game modules own their rules and assets. The launcher registers scene factories and selects them with number keys.
+Starta Engine lets you build first-person and top-down 3D games in C++20. Create a scene, give its entities meshes and colliders, and attach behaviors to define how they move and interact. The engine handles input, fixed-step physics, cameras, rendering, and scene switching. Games can use an endless procedural world or supply their own level generator.
 
-## Play
+## Run the engine
 
-On Apple Silicon, run `./bin/macos-arm64/StartaEngine`. To build locally, install a C++20 compiler, CMake 3.24+ and the platform OpenGL development files. CMake finds SFML 2.6 or fetches 2.6.2. Configure, build and test from this directory.
+**On Apple Silicon**, open a terminal in this folder and launch the bundled executable.
+
+```sh
+./bin/macos-arm64/StartaEngine
+```
+
+**To build from source on macOS or Linux**, install the prerequisites below, then run these commands from the directory containing the engine’s CMakeLists.txt. [Build prerequisites](#build-and-verify)
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel
-ctest --test-dir build --output-on-failure
 ./build/StartaEngine
 ```
 
-| Game | Objective and controls |
-| --- | --- |
-| **1 · Relic Explorer** | Find five gold relics in the streamed world. Click to capture the mouse. WASD/arrows move, Shift sprints, Space jumps, and Escape releases the mouse. Walk into a relic or aim at it and press E. Crates respond to contact. T advances the epoch. R starts a new seeded world. |
-| **2 · Orbit Arena** | Collect the four gold orbs before the red drones deplete your three shields. WASD/arrows, Shift and Space control the runner. Point and click on a visible drone to fire. V switches between overhead and third-person follow. R restarts. |
-| **3 · Bhai ka Farmhouse** | Find three women in a graph-grammar town, avoid patrols, and return to the farmhouse. WASD/arrows move, Shift sprints, and R retries. Also available as the standalone `BhaiKaFarmhouse` executable. [Game guide](games/Farmhouse/README.md) |
-| **Original world sandbox** | Run `StartaWorldDemo` for the seed inspector, free-flight debugger, physics spawning and streaming options described below. |
+## Explore the sample games
 
-## How to Make Your Own 3D Game in Starta Engine
+Press **1**, **2**, or **3** in the launcher to switch games. Press **R** to restart the current scene.
+
+| Key and game | What to try | Engine features in use |
+| --- | --- | --- |
+| **1 · Relic Explorer** | Collect five gold relics. Click to capture the mouse, walk with WASD or arrows, sprint with Shift, and jump with Space. Walk into a relic or aim and press E. T advances the epoch. Esc releases the mouse. | First-person movement, streamed terrain, triggers, raycasts and pushable crates. |
+| **2 · Orbit Arena** | Collect four orbs before the drones deplete your three shields. Move with WASD or arrows, sprint with Shift, jump with Space, and point and click to fire. V switches camera view. | Authored arena, mouse picking, top-down and third-person cameras. |
+| **3 · Bhai ka Farmhouse** | Meet three guests in a compact Indian-inspired street maze and return to the farmhouse. Move with WASD or arrows, sprint with Shift, and press Space to clear striped speed breakers while avoiding patrols. | A game-specific maze generator, animated characters, a following overhead camera and a minimap. [Farmhouse game guide](games/Farmhouse/README.md) |
+
+## Create your first scene
 
 Create a project beside the engine folder. Its `CMakeLists.txt` can consume the engine as a subdirectory. The sample games and tests default to off when embedded.
 
@@ -71,7 +79,17 @@ int main() {
 }
 ```
 
-Open your own project's CMakeLists.txt in CLion, configure a Release or Debug profile, select **MyGame**, and run. In VS Code, install CMake Tools and the C++ extension, choose a compiler kit, configure, build, then select **MyGame** as the launch target. A second game only needs another scene class and another factory in the launcher.
+From your game’s directory, configure with `cmake -S . -B build`, then run `cmake --build build --target MyGame`. With a single-configuration generator, launch `./build/MyGame`. For a Visual Studio Release build, add `--config Release` to the build command and launch `build\Release\MyGame.exe`.
+
+To adapt the example, change the floor’s scale and collider together to resize the room. Change `Spin::onUpdate` to alter the cube’s motion. The rigid body supplies gravity independently of that behavior. Assign another entity’s ID to `cameraTarget` to follow it, or add a second scene factory to make the number keys switch scenes.
+
+## How the engine fits together
+
+| Part | Responsibility |
+| --- | --- |
+| `StartaCore` | Runs scenes, entity behaviors, physics, raycasts and procedural generation. A simulation or test can link this target and advance a scene without opening a window. |
+| `StartaEngineLib` | Adds the SFML window and input, OpenGL 3.3 Core renderer, and HUD drawing. Link this target for a playable game. |
+| `games/` | Contains the game rules, scene factories and assets. The launcher registers the three playable scenes. Farmhouse owns its city generator and audio. |
 
 ### Public gameplay API
 
@@ -85,21 +103,6 @@ Open your own project's CMakeLists.txt in CLion, configure a Release or Debug pr
 | `CameraRig`, `CharacterMotor` | Assign `cameraTarget`, select FirstPerson, ThirdPerson or TopDown, and configure eye height or offsets. Use `screenToWorldRay(x, y, width, height)` with top-left pixel coordinates. `CharacterMotor` implements view-relative acceleration, sprint and buffered jumps. See Explorer and Runner for input bindings. |
 | `ProceduralWorld` | Call `enableWorld(seeds, radius, budget)` in `build()`. The scene owns the streamer, colliders and epochs. Call `procedural->nextEpoch()` to evolve it. Omit this service for authored levels. |
 | `HudCanvas` | Implement `drawHud` and submit pixel-space `text`, `rect`, `bar`, and `crosshair` commands. The bitmap font supports uppercase A–Z, digits and minus. HUD drawing stays out of headless simulation. |
-
-### Scene tests
-
-`StartaSceneTests` drives both games for 300 movement frames per run, exercises the win conditions, hitscan, damage and loss, and restarts with stream jobs pending. For a sanitizer build with Apple Clang or Clang/GCC on Linux, run:
-
-```sh
-cmake -S . -B build-san -DCMAKE_BUILD_TYPE=Debug \
-  -DCMAKE_CXX_FLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer"
-cmake --build build-san --target StartaSceneTests StartaTests StartaSimulationTests --parallel
-ctest --test-dir build-san -V
-```
-
-On macOS, use `leaks --atExit -- ./build/StartaSceneTests` for a separate heap check. In a graphical session, run `./build/StartaEngine --smoke-test` and build and run the `StartaGpuTests` target for driver-level resource lifetime checks.
-
-## Original world sandbox reference
 
 ### Pattern-by-pattern architecture map
 
@@ -122,104 +125,55 @@ The engine applies Robert Nystrom’s patterns at the boundaries between device 
 | Spatial Partition | `src/core/WorldState.cpp`, `src/physics/BodyPartition.cpp`, `src/physics/CollisionWorld.cpp` | Signed chunk keys give average O(1) terrain lookup. Static collider lists are indexed by tile. Dynamic AABBs enter every overlapped tile, and pairs are emitted once in their first shared cell. [Chapter](https://gameprogrammingpatterns.com/spatial-partition.html) |
 | Data Locality | `include/core/WorldState.hpp`, `include/core/ObjectPool.hpp`, `include/mesh/MarchingCubes.hpp` | Heights, climate samples, density, triangle vertices and live bodies use contiguous vector storage. Physics and rendering iterate spans of the active body array. [Chapter](https://gameprogrammingpatterns.com/data-locality.html) |
 
-## Frame and chunk lifecycle
+## Build and verify
 
-1. **Input.** The input adapter handles focus and capture, then executes commands. The controller uses the horizontal camera basis for walking and the full forward vector in free flight.
-2. **World changes.** The engine processes up to eight pending seed/epoch operations. Regeneration invalidates outstanding work and clears the world. The player respawns only after the new origin tile is resident.
-3. **Streaming.** The default distance of 3 requests a 7 × 7 square. One retention tile on each side limits boundary churn, with at most 81 resident tiles at that distance. Focus, epoch and explicit invalidations trigger request planning. Two CPU jobs may be in flight by default. Each owns its terrain snapshot. The context thread polls ready futures without waiting for unfinished jobs.
-4. **Publication.** A completed chunk is accepted only for the matching world generation, epoch, revision and current region. Observers consume its derived products on the owning thread. Eviction removes its collision data and detaches its GPU buffers immediately. Actual GL deletion has a separate budget of twice the configured generation budget. Retiring the old buffer by ownership keeps rapid reloads of the same coordinate safe.
-5. **Physics.** Each fixed tick steers the player, integrates gravity, and executes four collision solver passes before synchronizing the camera. The eye is 1.57 m above the capsule’s feet.
-6. **Rendering.** The renderer converts double-precision world positions to camera-relative floats. Core-profile shaders draw lit terrain, caves, scenery, fog and sky; a built-in bitmap font draws the HUD. [SFML OpenGL integration](https://www.sfml-dev.org/tutorials/2.6/window/opengl/)
+Use a C++20 compiler, CMake 3.24 or newer, and a desktop OpenGL 3.3 Core driver. The default build also requires OpenAL development files for the bundled games and tests. CMake looks for SFML 2.6 graphics, window and system components and fetches SFML 2.6.2 when needed. For an offline build, pass `-DFETCHCONTENT_SOURCE_DIR_SFML=/absolute/path/to/SFML-2.6.2` when configuring.
 
-Budgets bound item counts. Actual frame time still depends on driver upload cost, mesh complexity and CPU scheduling.
+- **macOS** — Install Command Line Tools with `xcode-select --install` and put `cmake` and `ctest` on your PATH. The macOS SDK supplies OpenGL and OpenAL.
+- **Ubuntu/Debian** — For an X11 build, install `build-essential cmake libgl1-mesa-dev libopenal-dev libx11-dev libxrandr-dev libxcursor-dev libudev-dev libfreetype-dev`. Check the installed CMake version with `cmake --version`.
+- **Windows** — Install Visual Studio 2022 with **Desktop development with C++**, the Windows SDK, CMake and an OpenAL development package for your target architecture. Make its headers and import library discoverable by CMake and its runtime DLL available to the executable. A separately installed shared SFML also needs its matching DLLs on PATH.
 
-## Generation defaults
-
-- Tiles cover 32 × 32 m. Each contains 16 × 44 × 16 cells at 2 m spacing, with vertical samples from −24 to +64 m. Signed 64-bit tile keys have no configured map edge. At extreme distances, double-precision coordinate resolution is the practical limit.
-- The router mixes the world seed, algorithm seed, algorithm and layer identifiers, coordinates and epoch. Global fields use a common lattice across tiles. Local placement uses independent tile streams. Generation order does not enter the seed.
-- Temperature and moisture blend grassland, desert, alpine and volcanic profiles. Warped four-octave noise, ridges and talus transport shape the surface. A one-sample halo makes erosion agree across borders.
-- **T0** contains terrain, initial tunnels, roads, masonry and vegetation. **T1** expands tunnels. **T2** also changes settlement and flora streams. Epoch-dependent cave changes taper at tile edges, so an old tile and its updated neighbour still meet. **T** cycles back to T0.
-- Cubic road segments write occupancy. Foundations preserve solid columns in the carved field. Flora uses biome-weighted species selection, slope and altitude constraints, occupancy rejection and minimum spacing.
-- Each cube uses the same six-tetrahedron subdivision. Collision queries select that same tetrahedron and interpolate its four density samples. This aligns the collision zero surface with cave ceilings and overhangs in the mesh.
-- Simulation bodies stay in resident terrain. Spawned objects are transient and leave simulation when their tile unloads. Up to 128 spawned objects are retained. The controller uses a 0.38 m capsule radius and a 0.52 m half-segment. Physics models translation, upright capsules and fixed-orientation boxes with discrete contacts.
-- The vertical field of view is approximately 65°. Fog approaches the sky colour at the configured streaming distance. The default window is 1180 × 740.
-
-## Verification
-
-`StartaTests` runs fifteen test groups. Coverage includes reproducible generation at signed coordinates, isolation, biome coverage, mixed-epoch mesh seams, streaming and stale-job recovery, grounding, cave and structure contacts, randomized seeds, camera bounds and epoch replay. Pattern tests exercise receiver dispatch, movement transitions, fixed-clock cadence, subscription lifetimes, FIFO order and budgets, slot reuse, dirty-product independence, service scope and cross-cell dynamic pair deduplication. Bitwise determinism is checked within the same build.
-
-The native smoke test exercises production command receivers for box spawning, flight, epoch change and full regeneration. It checks the safe origin respawn, waits for nine streamed GPU tiles after reseeding, and reads the depth buffer to confirm visible world geometry.
-
-
-```sh
-./build/StartaTests
-ctest --test-dir build --output-on-failure
-./build/StartaWorldDemo --distance 1 --budget 2 --smoke-test
-```
-
-On macOS, the window-local input regression test checks a movement event followed by 300 stationary frames and an unlock/recapture cycle. Run it from a graphical desktop:
-
-```sh
-cmake --build build --target StartaMouseTests
-./build/StartaMouseTests
-```
-
-## IDE setup and local build
-
-### 1. Install the prerequisites
-
-Install a C++20 compiler, CMake 3.24 or newer, a build tool, and a graphics driver that supports desktop OpenGL 3.3 Core. A graphical desktop is required to run the engine and render smoke test. The CPU tests can run without a display.
-
-- **macOS.** Install Apple Command Line Tools with `xcode-select --install`. Install CMake and make its `cmake` and `ctest` commands available on your PATH. With Homebrew, use `brew install cmake`.
-- **Windows.** Install Visual Studio 2022 Build Tools with **Desktop development with C++**, the Windows SDK and CMake tools. Use an x64 MSVC toolchain for an x64 desktop. If using a separate shared SFML installation, put its matching DLL directory on PATH.
-- **Ubuntu/Debian.** Install a C++20-capable GCC or Clang, CMake and the development headers for the enabled SFML modules. For a typical X11 build:
-
-```sh
-sudo apt install build-essential cmake libgl1-mesa-dev libx11-dev libxrandr-dev libxcursor-dev libudev-dev libfreetype-dev
-cmake --version
-```
-
-CMake first searches for SFML 2.6 with the graphics, window and system components. If unavailable, it downloads the checksum-pinned SFML 2.6.2 source archive. The fallback disables audio and networking. The first download needs network access. For an offline build with that archive already extracted, add `-DFETCHCONTENT_SOURCE_DIR_SFML=/absolute/path/to/SFML-2.6.2` to the configure command. [SFML source-build prerequisites](https://www.sfml-dev.org/tutorials/2.6/getting-started/build-from-source/)
-
-### CLion
-
-1. Install the platform prerequisites above. Open **Starta Engine** using **File → Open**. Select the folder containing the top-level `CMakeLists.txt`.
-2. In **Settings → Build, Execution, Deployment → Toolchains**, choose Apple Clang, GCC/Clang or MSVC and confirm CLion detects the compiler, debugger and a CMake version of at least 3.24.
-3. Under **Build, Execution, Deployment → CMake**, create or select a **Release** profile for exploration, or **Debug** for breakpoints. Apply the profile and reload the CMake project. The first configure can download SFML.
-4. Select the **StartaTests** CMake Application target and choose **Run**. Check that all fifteen groups pass.
-5. Select **StartaWorldDemo** and run it. To change streaming limits, add `--distance 4 --budget 3` under **Run → Edit Configurations → Program arguments**. Add `--distance 1 --smoke-test` to run the automated native check. The controls table below applies to both IDEs. [CLion CMake guide](https://www.jetbrains.com/help/clion/quick-cmake-tutorial.html)
-
-### 2. Open the project in VS Code
-
-Install the Microsoft **C/C++** and **CMake Tools** extensions. Choose **File → Open Folder** and select **Starta Engine**, the directory containing `CMakeLists.txt`. [VS Code CMake Tools setup](https://code.visualstudio.com/docs/cpp/cmake-linux)
-
-### 3. Configure
-
-Use the Command Palette to run **CMake: Select a Kit** and choose Apple Clang, GCC/Clang or Visual Studio for your platform. Run **CMake: Select Variant** and choose **Release** for exploration or **Debug** for breakpoints. Run **CMake: Configure** and let the SFML lookup or download finish. For a custom CMake installation, set the extension’s `cmake.cmakePath` to the executable.
-
-### 4. Build and test
-
-Run **CMake: Build** with the default **all** target. This produces `StartaWorldDemo` and `StartaTests`. Run **CMake: Run Tests** or select `StartaTests` as the launch target and run it. The terminal equivalent on macOS/Linux is:
-
-```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --parallel
-ctest --test-dir build --output-on-failure
-./build/StartaWorldDemo
-```
-
-For the Visual Studio multi-configuration generator, run:
+For a Windows x64 Release build, run:
 
 ```powershell
 cmake -S . -B build -G "Visual Studio 17 2022" -A x64
 cmake --build build --config Release --parallel
 ctest --test-dir build -C Release --output-on-failure
-.\build\Release\StartaWorldDemo.exe
+.\build\Release\StartaEngine.exe
 ```
 
-### 5. Launch and explore
+### CLion and VS Code
 
-Choose `StartaWorldDemo` as the VS Code CMake launch target and run **CMake: Run Without Debugging** or **CMake: Debug**. All shaders and HUD assets are embedded. From the terminal, use `./build/StartaWorldDemo --distance 4 --budget 3` to request a 9 × 9 active square with up to three jobs. Supported ranges are 1–16 for distance and 1–8 for budget.
+1. Open the directory containing the top-level `CMakeLists.txt` in your IDE.
+2. In **CLion**, select the platform toolchain and a Debug or Release CMake profile, then reload the project. In **VS Code**, install **C/C++** and **CMake Tools**, select a compiler kit or preset appropriate to your environment, and run **CMake: Configure**.
+3. Build the default target. Select **StartaEngine** to run the launcher, **BhaiKaFarmhouse** for the standalone maze game, or **StartaWorldDemo** for the procedural sandbox.
+4. Run CTest from the IDE or use the command below. With Visual Studio multi-configuration builds, specify the configuration as shown above.
+
+### Test suites
+
+After building, run `ctest --test-dir build --output-on-failure`. These four suites run without a graphical desktop.
+
+| CTest name | Executable | Coverage |
+| --- | --- | --- |
+| StartaDeterminism | `StartaTests` | Seed isolation, chunk seams, biome coverage, physics grounding and engine pattern contracts |
+| StartaSimulation | `StartaSimulationTests` | Movement, streaming and repeated gameplay stress runs |
+| StartaScenes | `StartaSceneTests` | Scene lifecycle, camera and raycast behavior, Relic Explorer and Orbit Arena gameplay |
+| BhaiKaFarmhouseRun | `FarmhouseTests` | Maze reachability, patrols, movement, speed breakers and a replayed trip to all three guests and home |
+
+For an AddressSanitizer and UndefinedBehaviorSanitizer build using Apple Clang, Clang or GCC:
+
+```sh
+cmake -S . -B build-san -DCMAKE_BUILD_TYPE=Debug \
+  -DCMAKE_CXX_FLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer"
+cmake --build build-san --target StartaTests StartaSimulationTests StartaSceneTests FarmhouseTests --parallel
+ctest --test-dir build-san --output-on-failure
+```
+
+From a graphical desktop, run `./build/StartaEngine --smoke-test` to check scene switching and rendering. Build and run `StartaGpuTests` for GPU resource lifetime checks. On macOS, the optional `StartaMouseTests` and `StartaWindowKeysTests` targets exercise native input. The audit records the memory checks and how to reproduce them. [Movement and memory audit](AUDIT.md)
+
+## Procedural world sandbox
+
+Run `./build/StartaWorldDemo --distance 3 --budget 2` to explore the terrain generator. The distance is a chunk radius (1–16), and the budget limits chunk job starts per frame (1–8). For the graphical regression check, run `./build/StartaWorldDemo --distance 1 --budget 2 --smoke-test`. It exercises regeneration, safe respawn, streaming and rendering.
 
 | Control | Action |
 | --- | --- |
@@ -239,6 +193,24 @@ Choose `StartaWorldDemo` as the VS Code CMake launch target and run **CMake: Run
 | Hex digits / Backspace / Enter | Enter up to 16 hexadecimal digits, correct the draft, or apply the selected seed |
 | Window close | Release resources and quit |
 
-## Movement and memory regression suite
+### Frame and chunk lifecycle
 
-Click the window to capture input. Held movement uses focused-window scancodes. Escape, focus loss, and opening the seed editor clear held keys. Run both headless suites with `ctest --test-dir build --output-on-failure`. The bundled Apple Silicon simulation executable is `./bin/macos-arm64/StartaSimulationTests`. See [the movement and memory audit](AUDIT.md) for sanitizer flags, native checks, and leak results.
+1. **Input.** The input adapter handles focus and capture, then executes commands. The controller uses the horizontal camera basis for walking and the full forward vector in free flight.
+2. **World changes.** The engine processes up to eight pending seed/epoch operations. Regeneration invalidates outstanding work and clears the world. The player respawns only after the new origin tile is resident.
+3. **Streaming.** The default distance of 3 requests a 7 × 7 square. One retention tile on each side limits boundary churn, with at most 81 resident tiles at that distance. Focus, epoch and explicit invalidations trigger request planning. Two CPU jobs may be in flight by default. Each owns its terrain snapshot. The context thread polls ready futures without waiting for unfinished jobs.
+4. **Publication.** A completed chunk is accepted only for the matching world generation, epoch, revision and current region. Observers consume its derived products on the owning thread. Eviction removes its collision data and detaches its GPU buffers immediately. Actual GL deletion has a separate budget of twice the configured generation budget. Retiring the old buffer by ownership keeps rapid reloads of the same coordinate safe.
+5. **Physics.** Each fixed tick steers the player, integrates gravity, and executes four collision solver passes before synchronizing the camera. The eye is 1.57 m above the capsule’s feet.
+6. **Rendering.** The renderer converts double-precision world positions to camera-relative floats. Core-profile shaders draw lit terrain, caves, scenery, fog and sky; a built-in bitmap font draws the HUD. [SFML OpenGL integration](https://www.sfml-dev.org/tutorials/2.6/window/opengl/)
+
+Budgets bound item counts. Actual frame time still depends on driver upload cost, mesh complexity and CPU scheduling.
+
+### Generation defaults
+
+- Tiles cover 32 × 32 m. Each contains 16 × 44 × 16 cells at 2 m spacing, with vertical samples from −24 to +64 m. Signed 64-bit tile keys have no configured map edge. At extreme distances, double-precision coordinate resolution is the practical limit.
+- The router mixes the world seed, algorithm seed, algorithm and layer identifiers, coordinates and epoch. Global fields use a common lattice across tiles. Local placement uses independent tile streams. Generation order does not enter the seed.
+- Temperature and moisture blend grassland, desert, alpine and volcanic profiles. Warped four-octave noise, ridges and talus transport shape the surface. A one-sample halo makes erosion agree across borders.
+- **T0** contains terrain, initial tunnels, roads, masonry and vegetation. **T1** expands tunnels. **T2** also changes settlement and flora streams. Epoch-dependent cave changes taper at tile edges, so an old tile and its updated neighbour still meet. **T** cycles back to T0.
+- Cubic road segments write occupancy. Foundations preserve solid columns in the carved field. Flora uses biome-weighted species selection, slope and altitude constraints, occupancy rejection and minimum spacing.
+- Each cube uses the same six-tetrahedron subdivision. Collision queries select that same tetrahedron and interpolate its four density samples. This aligns the collision zero surface with cave ceilings and overhangs in the mesh.
+- Simulation bodies stay in resident terrain. Spawned objects are transient and leave simulation when their tile unloads. Up to 128 spawned objects are retained. The controller uses a 0.38 m capsule radius and a 0.52 m half-segment. Physics models translation, upright capsules and fixed-orientation boxes with discrete contacts.
+- The vertical field of view is approximately 65°. Fog approaches the sky colour at the configured streaming distance. The default window is 1180 × 740.
