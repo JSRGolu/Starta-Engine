@@ -4,23 +4,31 @@
 namespace games {
 using namespace starta;
 void TopDownGame::build() {
-    auto box = [&](std::string name, Vec3 p, Vec3 half, Vec3 color) -> Entity & {
+    auto floorMat = MaterialAsset::stone({.30, .46, .48});
+    auto wallMat = MaterialAsset::stone({.20, .34, .42});
+    auto divMat = MaterialAsset::stone({.42, .64, .64});
+    auto runnerMat = MaterialAsset::metal({.28, .96, .92}, .22f);
+    auto orbMat = MaterialAsset::metal({1.0, .82, .24}, .14f);
+    auto droneMat = MaterialAsset::metal({1.0, .24, .26}, .28f);
+    auto box = [&](std::string name, Vec3 p, Vec3 half, MaterialPtr mat, float em = 0.f) -> Entity & {
         auto &e = spawn(std::move(name), p);
         e.transform.scale = half;
-        e.mesh = MeshComponent{PrimitiveFactory::createCube(), color};
+        e.mesh = MeshComponent{PrimitiveFactory::createCube(), {1, 1, 1}, em};
+        e.mesh->material = std::move(mat);
         e.collider = ColliderComponent{Shape::Box, half};
         return e;
     };
-    box("FLOOR", {0, -.6, 0}, {12, .6, 10}, {.22, .35, .37});
+    box("FLOOR", {0, -.6, 0}, {12, .6, 10}, floorMat);
     for (double k : {-1., 1.}) {
-        box("WALL", {12 * k, .8, 0}, {.35, .8, 10}, {.13, .23, .29});
-        box("WALL", {0, .8, 10 * k}, {12, .8, .35}, {.13, .23, .29});
-        box("DIVIDER", {4 * k, .8, 0}, {.55, .8, 4}, {.34, .55, .55});
+        box("WALL", {12 * k, .8, 0}, {.35, .8, 10}, wallMat);
+        box("WALL", {0, .8, 10 * k}, {12, .8, .35}, wallMat);
+        box("DIVIDER", {4 * k, .8, 0}, {.55, .8, 4}, divMat);
     }
     auto &runner = spawn("RUNNER", {0, 1, 6});
     cameraTarget = runner.id;
     runner.transform.scale = {.45, .75, .58};
-    runner.mesh = MeshComponent{PrimitiveFactory::createCylinder(), {.24, .94, .9}, .28f};
+    runner.mesh = MeshComponent{PrimitiveFactory::createCylinder(), {1, 1, 1}, .45f};
+    runner.mesh->material = runnerMat;
     runner.collider = ColliderComponent{Shape::Capsule, {}, .45, .3};
     runner.body.emplace();
     runner.attach<Runner>();
@@ -30,13 +38,21 @@ void TopDownGame::build() {
         for (double z : {-6., 6.}) {
             auto &orb = spawn("ORB", {x, .75, z});
             orb.transform.scale = {.55, .55, .55};
-            orb.mesh = MeshComponent{PrimitiveFactory::createSphere(), {.95, .79, .22}, .72f};
+            orb.mesh = MeshComponent{PrimitiveFactory::createSphere(), {1, 1, 1}, 1.6f};
+            orb.mesh->material = orbMat;
             orb.collider = ColliderComponent{Shape::Sphere, {}, .75, 0, true};
         }
     for (double z : {-5., 2., 5.}) {
-        auto &d = box("DRONE", {0, .65, z}, {.65, .65, .65}, {1, .22, .24});
+        auto &d = box("DRONE", {0, .65, z}, {.65, .65, .65}, droneMat, .9f);
         d.collider->isTrigger = true;
     }
+    lighting.shadowCascades = 1;
+    lighting.shadowRange = 22.f;
+    lighting.post.bloom = true;
+    lighting.post.bloomThreshold = 1.10f;
+    lighting.post.bloomIntensity = .28f;
+    lighting.post.ambientOcclusion = true;
+    lighting.post.aoIntensity = .50f;
 }
 void TopDownGame::touch(Entity &e) {
     if (finished() || !e.active())

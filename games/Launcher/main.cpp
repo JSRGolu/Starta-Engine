@@ -9,8 +9,11 @@ int main(int argc, char **argv) {
         scenes.add("RELIC EXPLORER", [] { return std::make_unique<games::WalkaroundGame>(); });
         scenes.add("ORBIT ARENA", [] { return std::make_unique<games::TopDownGame>(); });
         farmhouse::registerGame(scenes,argv[0]);
-        return starta::GameHost{}.run(scenes,
-                                      argc == 2 && std::string_view(argv[1]) == "--smoke-test");
+        starta::GraphicsSettings graphics;
+        graphics.antialiasing = starta::Antialiasing::Msaa4;
+        graphics.debugOverlay = true;
+        return starta::GameHost{graphics}.run(
+            scenes, argc == 2 && std::string_view(argv[1]) == "--smoke-test");
     } catch (const std::exception &e) {
         std::cerr << e.what() << '\n';
         return 1;

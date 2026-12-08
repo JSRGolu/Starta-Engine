@@ -41,6 +41,13 @@ void FarmhouseGame::begin() {
     entrance->transform.scale = {.8, .016, .8};
     entrance->mesh->tint = {.93, .60, .24};
     cameraTarget = 0; // This overhead view translates rigidly with the continuous player position.
+    lighting.shadowCascades = 1;
+    lighting.shadowRange = 36.f;
+    lighting.post.bloom = true;
+    lighting.post.bloomThreshold = 1.15f;
+    lighting.post.bloomIntensity = .26f;
+    lighting.post.ambientOcclusion = true;
+    lighting.post.aoIntensity = .48f;
     rig = CameraRig{};
     rig.mode = CameraMode::TopDown;
     rig.overheadOffset = {0,16,10};
@@ -85,7 +92,7 @@ void FarmhouseGame::onUpdate(double dt) {
     }
     if (round->count() == 3) {
         entrance->mesh->tint = {.13, .91, .67};
-        entrance->mesh->emission = .65f;
+        entrance->mesh->emission = 1.8f;
     }
 }
 void FarmhouseGame::drawHud(HudCanvas &h) const {

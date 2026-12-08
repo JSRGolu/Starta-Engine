@@ -21,22 +21,32 @@ void WalkaroundGame::build() {
     rig.camera.yaw = 0;
     rig.camera.pitch = 0;
     rig.follow(hero.transform.position, 0);
+    auto relicMat = MaterialAsset::metal({1.0, .78, .22}, .16f);
+    auto crateMat = MaterialAsset::dirtRoad({.64, .38, .22});
     for (Vec3 p : {Vec3{0, 0, -3}, {-4, 0, -7}, {3, 0, -10}, {8, 0, -6}, {9, 0, 1}}) {
         auto surface = physics.raycast(*this, {{p.x, Bottom + Levels * Step + 8., p.z}, {0, -1, 0}},
                                        Levels * Step + 16., &hero, false);
         p.y = (surface ? surface->point.y : ground(p.x, p.z)) + 1;
         auto &relic = spawn("RELIC", p);
         relic.transform.scale = {.35, .65, .35};
-        relic.mesh = MeshComponent{PrimitiveFactory::createCylinder(), {1, .72, .12}, .85f};
+        relic.mesh = MeshComponent{PrimitiveFactory::createCylinder(), {1, 1, 1}, 1.4f};
+        relic.mesh->material = relicMat;
         relic.collider = ColliderComponent{Shape::Sphere, {}, .8, 0, true};
     }
     for (double x : {-2., 2., 5.}) {
         auto &crate = spawn("CRATE", {x, ground(x, -4) + .7, -4});
         crate.transform.scale = {.6, .6, .6};
-        crate.mesh = MeshComponent{PrimitiveFactory::createCube(), {.48, .24, .12}};
+        crate.mesh = MeshComponent{PrimitiveFactory::createCube()};
+        crate.mesh->material = crateMat;
         crate.collider = ColliderComponent{Shape::Box, {.6, .6, .6}};
         crate.body.emplace();
     }
+    lighting.shadowCascades = 2;
+    lighting.shadowNearRange = 14.f;
+    lighting.shadowRange = 64.f;
+    lighting.post.bloom = true;
+    lighting.post.bloomThreshold = 1.15f;
+    lighting.post.bloomIntensity = .28f;
 }
 void WalkaroundGame::collect(Entity &e) {
     if (e.active()) {
