@@ -1,11 +1,14 @@
 #pragma once
 #include "render/GlFunctions.hpp"
 #include "core/Math.hpp"
+#include <map>
 namespace starta {
 /// Owns a linked GLSL program and reports compiler and linker diagnostics.
 class ShaderProgram {
     GlFunctions &gl;
     GLuint program = 0;
+    mutable std::map<std::string, GLint, std::less<>> locations;
+    GLint location(const char *key) const;
 
   public:
     ShaderProgram(GlFunctions &, const char *vertex, const char *fragment);
@@ -15,6 +18,7 @@ class ShaderProgram {
     void use() const {
         gl.UseProgram(program);
     }
+    void integer(const char *, GLint) const;
     void uniform(const char *, Vec3) const;
     void uniform(const char *, float) const;
 };

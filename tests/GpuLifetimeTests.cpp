@@ -2,6 +2,7 @@
 #include "WalkaroundGame/WalkaroundGame.hpp"
 #include "render/HudOverlay.hpp"
 #include "render/Renderer.hpp"
+#include "mesh/PrimitiveFactory.hpp"
 #include "scene/SceneManager.hpp"
 #include <SFML/Window/Window.hpp>
 #include <iostream>
@@ -30,6 +31,64 @@ GLuint APIENTRY program() {
     programs.insert(id);
     return id;
 }
+std::set<GLuint> framebuffers, textures;
+void APIENTRY framebufferNames(GLsizei n,GLuint *ids) {
+    driver->GenFramebuffers(n,ids);
+    framebuffers.insert(ids,ids+n);
+}
+void APIENTRY attachment(GLenum target,GLenum point,GLenum kind,GLuint id,GLint level) {
+    driver->FramebufferTexture2D(target,point,kind,id,level);
+    textures.insert(id);
+}
+void lightingChecks(GlFunctions &gl) {
+    struct Stage : Scene {void build() override {}} stage;
+    Renderer renderer(gl);
+    Camera camera;
+    camera.yaw=0;
+    camera.pitch=-pi/2;
+    // Large coordinates exercise double-precision positioning in both passes.
+    Vec3 origin{1.e8,0,-1.e8};
+    camera.position=origin+Vec3{0,10,0};
+    auto &floor=stage.spawn("Ground",origin);
+    floor.mesh=MeshComponent{PrimitiveFactory::createPlane()};
+    floor.transform.scale={8,1,8};
+    auto &cube=stage.spawn("Caster",origin+Vec3{0,2,0});
+    cube.mesh=MeshComponent{PrimitiveFactory::createCube()};
+    cube.transform.scale={.65,.65,.65};
+    stage.lighting.ambient={.1,.1,.1};
+    stage.lighting.shadowRange=16;
+    auto render=[&]{renderer.render(camera,{},320,240,3,false,&stage);};
+    auto pixel=[](int x) {
+        std::array<GLubyte,4> rgba{};
+        glReadPixels(x,120,1,1,GL_RGBA,GL_UNSIGNED_BYTE,rgba.data());
+        return rgba;
+    };
+    stage.lighting.sunDirection={1,1,0};
+    render();
+    if(pixel(122)[0]+50>=pixel(198)[0]) throw std::runtime_error("Missing west shadow");
+    stage.lighting.sunDirection={-1,1,0};
+    render();
+    if(pixel(198)[0]+50>=pixel(122)[0]) throw std::runtime_error("Shadow failed to rotate");
+    auto dark=pixel(198);
+    cube.mesh->castsShadow=false;
+    render();
+    if(pixel(198)[0]<dark[0]+50)throw std::runtime_error("Disabled caster still occludes ground");
+    stage.lighting.sunIntensity=0;
+    auto &lamp=stage.spawn("Lamp",origin+Vec3{2,2,0});
+    lamp.pointLight=PointLightComponent{{1,0,0},1,5};
+    render();
+    auto red=pixel(198);
+    if(red[0]<red[1]+50)throw std::runtime_error("Missing red point light");
+    lamp.transform.position.x-=4;
+    render();
+    if(pixel(122)[0]<pixel(198)[0]+50)throw std::runtime_error("Light did not follow entity");
+    camera.pitch=0;
+    stage.lighting.sunDirection=camera.forward();
+    stage.lighting.sunIntensity=1;
+    render();
+    if(pixel(160)[0]<pixel(185)[0]+15)throw std::runtime_error("Missing sky sun disc");
+    std::cout<<"PASS lighting readback: rotating sun, cast shadows, caster opt-out, moving lamp and sun disc\n";
+}
 void verifyDeleted(const char *query, const std::set<GLuint> &ids) {
     auto exists = reinterpret_cast<GLboolean(APIENTRY *)(GLuint)>(sf::Context::getFunction(query));
     if (!exists || ids.empty() || ids.contains(0))
@@ -50,6 +109,9 @@ int main() {
         gl.GenBuffers = storage;
         gl.CreateProgram = program;
         gl.CreateShader = shader;
+        gl.GenFramebuffers=framebufferNames;
+        gl.FramebufferTexture2D=attachment;
+        lightingChecks(gl);
         WorldState world;
         TemporalEngine time;
         {
@@ -101,6 +163,8 @@ int main() {
         glFinish();
         verifyDeleted("glIsVertexArray", vaos);
         verifyDeleted("glIsBuffer", buffers);
+        verifyDeleted("glIsFramebuffer",framebuffers);
+        verifyDeleted("glIsTexture",textures);
         verifyDeleted("glIsShader", shaders);
         verifyDeleted("glIsProgram", programs);
         if (glGetError() != GL_NO_ERROR)

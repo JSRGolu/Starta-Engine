@@ -22,6 +22,13 @@ class GlFunctions {
 #define STARTA_GL(result, name, ...)                                                               \
     using name##Proc = result(APIENTRY *)(__VA_ARGS__);                                            \
     name##Proc name = load<name##Proc>("gl" #name)
+    STARTA_GL(void, GenFramebuffers, GLsizei, GLuint *);
+    STARTA_GL(void, DeleteFramebuffers, GLsizei, const GLuint *);
+    STARTA_GL(void, BindFramebuffer, GLenum, GLuint);
+    STARTA_GL(void, FramebufferTexture2D, GLenum, GLenum, GLenum, GLuint, GLint);
+    STARTA_GL(GLenum, CheckFramebufferStatus, GLenum);
+    STARTA_GL(void, ActiveTexture, GLenum);
+    STARTA_GL(void, Uniform1i, GLint, GLint);
     STARTA_GL(void, GenVertexArrays, GLsizei, GLuint *);
     STARTA_GL(void, DeleteVertexArrays, GLsizei, const GLuint *);
     STARTA_GL(void, BindVertexArray, GLuint);

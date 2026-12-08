@@ -1,42 +1,23 @@
 #include "render/Renderer.hpp"
 #include "scene/Scene.hpp"
+#include "LightingShaders.hpp"
+#include <array>
 namespace starta {
 namespace {
-constexpr auto vertex = R"(#version 330 core
-layout(location=0) in vec3 position;
-layout(location=1) in vec3 normal;
-layout(location=2) in vec3 color;
-uniform vec3 offset, scale, forward, right, axisX, axisY, axisZ, tint;
-uniform float emission;
-uniform float aspect;
-out vec3 lit;
-out float depth;
-void main(){
-    mat3 rotation=mat3(axisX,axisY,axisZ);
-    vec3 p=rotation*(position*scale)+offset,up=cross(right,forward);
-    depth=dot(p,forward);
-    gl_Position=vec4(dot(p,right)*1.57/aspect,dot(p,up)*1.57,1.00016*depth-.160013,depth);
-    float sun=max(dot(normalize(rotation*(normal/max(abs(scale),vec3(.0001)))),normalize(vec3(-.6,.82,.35))),0.);
-    lit=color*tint*(vec3(.57,.63,.68)+sun*vec3(.62,.57,.45)+emission);
-})";
-constexpr auto fragment = R"(#version 330 core
-in vec3 lit;in float depth;
-uniform float horizon;
-out vec4 pixel;
-void main(){float fog=smoothstep(.13*horizon,horizon,max(depth,0.));
-pixel=vec4(mix(lit,vec3(.69,.77,.75),fog),1.);})";
 constexpr auto skyVS = R"(#version 330 core
 layout(location=0) in vec3 position;out vec2 uv;
 void main(){uv=position.xy;gl_Position=vec4(uv,1.,1.);})";
 constexpr auto skyFS = R"(#version 330 core
-in vec2 uv;out vec4 pixel;uniform vec3 forward,right;uniform float aspect;
+in vec2 uv;out vec4 pixel;uniform vec3 forward,right,sunDirection,sunlight;uniform float aspect;
 void main(){vec3 ray=normalize(forward+right*uv.x*aspect/1.57+cross(right,forward)*uv.y/1.57);
 vec3 sky=mix(vec3(.69,.77,.75),vec3(.32,.55,.67),smoothstep(0.,.78,ray.y));
-float glow=pow(max(dot(ray,normalize(vec3(-.6,.82,.35))),0.),42.);
-pixel=vec4(sky+vec3(.33,.22,.09)*glow,1.);})";
+float alignment=max(dot(ray,sunDirection),0.);
+float disc=smoothstep(.99991,.99997,alignment);
+pixel=vec4(sky+sunlight*(.24*pow(alignment,60.)+1.5*disc),1.);})";
 } // namespace
 Renderer::Renderer(GlFunctions &api)
-    : gl(api), scene(api, vertex, fragment), sky(api, skyVS, skyFS), sphere(api), box(api),
+    : gl(api), scene(api, shaders::vertex, shaders::fragment), sky(api, skyVS, skyFS),
+      depthOnly(api, shaders::vertex, shaders::depthFragment), shadowMap(api), sphere(api), box(api),
       skyTriangle(api) {
     sphere.upload(ChunkMesher::sphere());
     Mesh cube;
@@ -69,44 +50,109 @@ void Renderer::upload(Coord c, const Mesh &mesh) {
 void Renderer::release(Coord c) { tiles.erase(c); }
 void Renderer::render(const Camera &cam, std::span<const RigidBody> bodies, unsigned width,
                       unsigned height, int radius, bool wire, const Scene *entities) {
-    glViewport(0, 0, width, height);
+    const auto &lighting=entities ? entities->lighting : defaultLighting;
+    const auto sun=unit(lighting.sunDirection);
+    const auto sunlight=lighting.sunColor*std::max(0.f,lighting.sunIntensity);
+    const double range=std::max(1.f,lighting.shadowRange);
+    const auto x=unit(cross(std::abs(sun.y)>.99 ? Vec3{0,0,1} : Vec3{0,1,0},sun));
+    const auto y=cross(sun,x);
+    // Coordinates stay camera-relative. Snap the light's XY origin to whole depth texels.
+    const double texel=2*range/ShadowMap::resolution;
+    Vec3 snap{std::remainder(dot(cam.position,x),texel)/range,
+              std::remainder(dot(cam.position,y),texel)/range,0};
+    auto projection=[&](ShaderProgram &p) {
+        p.uniform("lightX",x*(1/range));
+        p.uniform("lightY",y*(1/range));
+        p.uniform("lightZ",sun*(-.5/range));
+        p.uniform("snap",snap);
+    };
+    std::erase_if(assets, [](const auto &entry) { return entry.first.use_count() == 1; });
+    bool shadows=lighting.shadows && lighting.sunIntensity>0;
+    glEnable(GL_DEPTH_TEST);
+    if(shadows) {
+        GLint target;
+        glGetIntegerv(0x8CA6,&target); // GL_DRAW_FRAMEBUFFER_BINDING
+        shadowMap.begin();
+        depthOnly.use();
+        depthOnly.integer("depthPass",1);
+        projection(depthOnly);
+        drawGeometry(depthOnly,cam,bodies,entities,true);
+        gl.BindFramebuffer(0x8CA9,target);
+    }
+    glViewport(0,0,width,height);
     glClear(GL_DEPTH_BUFFER_BIT);
     glDisable(GL_DEPTH_TEST);
-    auto view = [&](ShaderProgram &p) {
+    auto view=[&](ShaderProgram &p) {
         p.use();
-        p.uniform("forward", cam.forward());
-        p.uniform("right", cam.right());
-        p.uniform("aspect", float(width) / std::max(1u, height));
+        p.uniform("forward",cam.forward());
+        p.uniform("right",cam.right());
+        p.uniform("aspect",float(width)/std::max(1u,height));
+        p.uniform("sunDirection",sun);
+        p.uniform("sunlight",sunlight);
     };
     view(sky);
     skyTriangle.draw();
     glEnable(GL_DEPTH_TEST);
     view(scene);
-    scene.uniform("axisX", {1, 0, 0});
-    scene.uniform("axisY", {0, 1, 0});
-    scene.uniform("axisZ", {0, 0, 1});
-    scene.uniform("tint", {1, 1, 1});
-    scene.uniform("emission", 0.f);
-    scene.uniform("scale", Vec3{1, 1, 1});
-    scene.uniform("horizon", float(radius * Side));
-    if (wire) {
-        glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
+    projection(scene);
+    scene.integer("depthPass",0);
+    scene.integer("shadowEnabled",shadows);
+    scene.integer("sunDepth",0);
+    scene.uniform("ambient",lighting.ambient);
+    scene.uniform("horizon",float(radius*Side));
+    shadowMap.sample();
+    // Bounded insertion keeps the eight closest enabled lights, stable for ties.
+    std::array<const Entity*,8> lights{};
+    std::array<double,8> distances{};
+    size_t count=0;
+    if(entities)for(auto &e:entities->entities()) {
+        if(!e->active() || !e->pointLight || e->pointLight->range<=0 || e->pointLight->intensity<=0)continue;
+        auto delta=e->transform.position-cam.position;
+        double distance=dot(delta,delta);
+        auto pos=std::upper_bound(distances.begin(),distances.begin()+count,distance)-distances.begin();
+        if(size_t(pos)==lights.size())continue;
+        count=std::min(count+1,lights.size());
+        for(size_t k=count-1;k>size_t(pos);--k) {
+            lights[k]=lights[k-1];distances[k]=distances[k-1];
+        }
+        lights[pos]=e.get();distances[pos]=distance;
     }
+    for(size_t i=0;i<count;++i) {
+        auto suffix="["+std::to_string(i)+"]";
+        auto &lamp=*lights[i]->pointLight;
+        scene.uniform(("lampPosition"+suffix).c_str(),lights[i]->transform.position-cam.position);
+        scene.uniform(("lampColor"+suffix).c_str(),lamp.color*lamp.intensity);
+        scene.uniform(("lampRange"+suffix).c_str(),lamp.range);
+    }
+    scene.integer("lightCount",GLint(count));
+    if(wire)glPolygonMode(GL_FRONT_AND_BACK,GL_LINE);
+    drawGeometry(scene,cam,bodies,entities,false);
+    if(wire)glPolygonMode(GL_FRONT_AND_BACK,GL_FILL);
+    glBindTexture(GL_TEXTURE_2D,0);
+}
+void Renderer::drawGeometry(ShaderProgram &pass,const Camera &cam,std::span<const RigidBody> bodies,
+                            const Scene *entities,bool depthPass) {
+    pass.uniform("axisX", {1, 0, 0});
+    pass.uniform("axisY", {0, 1, 0});
+    pass.uniform("axisZ", {0, 0, 1});
+    pass.uniform("tint", {1, 1, 1});
+    pass.uniform("emission", 0.f);
+    pass.uniform("scale", Vec3{1, 1, 1});
     for (auto &[coord, mesh] : tiles) {
         // Subtract in double before uploading floats, preserving nearby geometry far from spawn.
-        scene.uniform("offset", origin(coord) - cam.position);
+        pass.uniform("offset", origin(coord) - cam.position);
         mesh.draw();
     }
     for (size_t i = 1; i < bodies.size(); ++i) {
         auto &b = bodies[i];
-        scene.uniform("offset", b.position - cam.position);
-        scene.uniform("scale", b.extent());
+        pass.uniform("offset", b.position - cam.position);
+        pass.uniform("scale", b.extent());
         (b.shape == Shape::Box ? box : sphere).draw();
     }
     if (entities) {
-        std::erase_if(assets, [](const auto &entry) { return entry.first.use_count() == 1; });
         for (auto &e : entities->entities()) {
-            if (!e->active() || !e->mesh || !e->mesh->visible || !e->mesh->asset)
+            if (!e->active() || !e->mesh || !e->mesh->visible || !e->mesh->asset ||
+                (depthPass && !e->mesh->castsShadow))
                 continue;
             const auto &m = *e->mesh;
             const auto &tr = e->transform;
@@ -114,18 +160,15 @@ void Renderer::render(const Camera &cam, std::span<const RigidBody> bodies, unsi
             if (fresh)
                 it->second.upload(*m.asset);
             auto r = tr.right(), f = tr.forward();
-            scene.uniform("axisX", r);
-            scene.uniform("axisY", cross(r, f));
-            scene.uniform("axisZ", f * (-1));
-            scene.uniform("offset", tr.position - cam.position);
-            scene.uniform("scale", tr.scale);
-            scene.uniform("tint", m.tint);
-            scene.uniform("emission", m.emission);
+            pass.uniform("axisX", r);
+            pass.uniform("axisY", cross(r, f));
+            pass.uniform("axisZ", f * (-1));
+            pass.uniform("offset", tr.position - cam.position);
+            pass.uniform("scale", tr.scale);
+            pass.uniform("tint", m.tint);
+            pass.uniform("emission", m.emission);
             it->second.draw();
         }
-    }
-    if (wire) {
-        glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
     }
 }
 } // namespace starta

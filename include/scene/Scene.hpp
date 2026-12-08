@@ -5,6 +5,7 @@
 #include "physics/PhysicsEngine.hpp"
 #include "render/CameraRig.hpp"
 #include "scene/Entity.hpp"
+#include "scene/SceneLighting.hpp"
 #include "scene/ProceduralWorld.hpp"
 #include <set>
 namespace starta {
@@ -30,6 +31,7 @@ class Scene {
     WorldState terrain;
     PhysicsEngine physics{terrain};
     std::unique_ptr<ProceduralWorld> procedural;
+    SceneLighting lighting;
     CameraRig rig;
     std::uint64_t cameraTarget = 0;
     GameInput input;

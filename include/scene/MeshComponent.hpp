@@ -8,5 +8,6 @@ struct MeshComponent {
     Vec3 tint{1, 1, 1};
     float emission = 0;
     bool visible = true;
+    bool castsShadow = true;
 };
 } // namespace starta

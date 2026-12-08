@@ -42,10 +42,21 @@ ShaderProgram::ShaderProgram(GlFunctions &g, const char *vs, const char *fs) : g
 ShaderProgram::~ShaderProgram() {
     gl.DeleteProgram(program);
 }
+GLint ShaderProgram::location(const char *key) const {
+    auto cached = locations.find(key);
+    if (cached != locations.end())
+        return cached->second;
+    auto value = gl.GetUniformLocation(program, key);
+    locations.emplace(key, value);
+    return value;
+}
+void ShaderProgram::integer(const char *key, GLint v) const {
+    gl.Uniform1i(location(key),v);
+}
 void ShaderProgram::uniform(const char *key, Vec3 v) const {
-    gl.Uniform3f(gl.GetUniformLocation(program, key), float(v.x), float(v.y), float(v.z));
+    gl.Uniform3f(location(key), float(v.x), float(v.y), float(v.z));
 }
 void ShaderProgram::uniform(const char *key, float v) const {
-    gl.Uniform1f(gl.GetUniformLocation(program, key), v);
+    gl.Uniform1f(location(key), v);
 }
 } // namespace starta

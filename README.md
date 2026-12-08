@@ -104,6 +104,24 @@ To adapt the example, change the floor’s scale and collider together to resize
 | `ProceduralWorld` | Call `enableWorld(seeds, radius, budget)` in `build()`. The scene owns the streamer, colliders and epochs. Call `procedural->nextEpoch()` to evolve it. Omit this service for authored levels. |
 | `HudCanvas` | Implement `drawHud` and submit pixel-space `text`, `rect`, `bar`, and `crosshair` commands. The bitmap font supports uppercase A–Z, digits and minus. HUD drawing stays out of headless simulation. |
 
+### Lighting a scene
+
+Every scene starts with a directional sun, ambient skylight and cast shadows. Set these in your scene’s `build()`. The sun direction points **toward** the sun in world space and also sets the position of the disc in the sky.
+
+```cpp
+lighting.sunDirection = {-1, 1, .3};
+lighting.sunColor = {1, .85, .65};
+lighting.sunIntensity = .9f;
+lighting.ambient = {.26, .30, .36};
+
+auto& lamp = spawn("Courtyard lamp", {2, 3, 1});
+lamp.pointLight = starta::PointLightComponent{{1, .55, .22}, 2.f, 8.f};
+```
+
+A point light follows its entity. Its fields are RGB color, intensity and range in world units. The renderer uses the eight closest enabled point lights to the camera and computes shadows for the sun. Set the light intensity to zero to switch it off. Mesh emission brightens the mesh itself.
+
+The 1024 × 1024 sun depth map follows the camera. `lighting.shadowRange` controls its half-width (48 world units by default). Set `lighting.shadows = false` to skip the depth pass, or `entity.mesh->castsShadow = false` to omit an individual visible mesh from it. Direct renderer clients without a scene can configure `Renderer::defaultLighting`.
+
 ### Pattern-by-pattern architecture map
 
 The engine applies Robert Nystrom’s patterns at the boundaries between device input, simulation, generated data and the graphics context. Paths below are relative to this project. [Game Programming Patterns](https://gameprogrammingpatterns.com/contents.html)
